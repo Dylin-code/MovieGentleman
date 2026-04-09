@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Movie Gentleman</title>
+    <link rel="stylesheet" href="style.css?v=6">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>Movie Gentleman</h1>
+            <div class="search-container">
+                <input type="text" id="searchInput" class="search-input" placeholder="Search movies, code, actress...">
+                <button id="searchClearBtn" class="search-clear-btn" type="button" title="Clear search" aria-label="Clear search">
+                    &times;
+                </button>
+                <div class="filter-bar">
+                    <select id="sortSelect" class="filter-select">
+                        <option value="newest">Newest Added</option>
+                        <option value="oldest">Oldest Added</option>
+                        <option value="rating">Highest Rating</option>
+                        <option value="rating_asc">Lowest Rating</option>
+                        <option value="actress">Actress (A-Z)</option>
+                    </select>
+
+                    <div class="toolbar-dropdown" id="toolbarDropdown">
+                        <button id="toolbarToggle" class="filter-btn toolbar-toggle" title="Tools">
+                            <i data-lucide="menu" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                            Tools
+                        </button>
+                        <div class="toolbar-menu" id="toolbarMenu">
+                            <div class="toolbar-section-title">Library</div>
+                            <button id="importBtn" class="filter-btn toolbar-item" title="Import from Directory">
+                                <i data-lucide="folder-plus" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Import</span>
+                            </button>
+
+                            <div class="toolbar-sep"></div>
+                            <div class="toolbar-section-title">Automation</div>
+                            <div class="toolbar-row">
+                                <button id="autoTagBtn" class="filter-btn toolbar-item toolbar-item-grow" title="Auto tag missing videos" onclick="window.triggerAutoTag && window.triggerAutoTag(event)">
+                                    <i data-lucide="tags" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                    <span>Auto Tag</span>
+                                </button>
+                                <button id="autoTagRetryZeroBtn" class="filter-btn toolbar-toggle-pill" title="Retry once for rating=0 movies">
+                                    <i data-lucide="rotate-ccw" style="width: 1rem; height: 1rem; margin-right: 0.35rem;"></i>
+                                    <span>Retry 0</span>
+                                </button>
+                            </div>
+                            <button id="autoActressBtn" class="filter-btn toolbar-item" title="Auto fill actress (web by code first, then similarity fallback)">
+                                <i data-lucide="user-check" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Auto Actress</span>
+                            </button>
+                            <button id="faststartBatchBtn" class="filter-btn toolbar-item" title="Optimize for streaming" onclick="window.triggerFaststartBatch && window.triggerFaststartBatch(event)">
+                                <i data-lucide="zap" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Optimize</span>
+                            </button>
+
+                            <div class="toolbar-sep"></div>
+                            <div class="toolbar-section-title">View</div>
+                            <button id="filterBtn" class="filter-btn toolbar-item" title="Filter">
+                                <i data-lucide="filter" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Filter</span>
+                            </button>
+                            <button id="manageTagsBtn" class="filter-btn toolbar-item" title="Manage Tags">
+                                <i data-lucide="wrench" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Tags</span>
+                            </button>
+                            <button id="settingsBtn" class="filter-btn toolbar-item" title="Settings">
+                                <i data-lucide="sliders" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Settings</span>
+                            </button>
+                            <button id="togglePreviewsBtn" class="filter-btn toolbar-item" title="Toggle Previews">
+                                <i data-lucide="eye" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
+                                <span>Previews</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div id="movieGrid" class="movie-grid"></div>
+        <div id="sentinel" style="height: 20px; margin: 2rem 0;"></div>
+        <div id="loading" style="text-align: center; color: #666; display: none;">Loading more...</div>
+
+        <!-- Back to Top Button -->
+        <button id="backToTopBtn" class="back-to-top" title="Back to Top">
+            <i data-lucide="arrow-up"></i>
+        </button>
+    </div>
+
+    <!-- Movie Detail Overlay -->
+    <div id="overlay" class="overlay">
+        <button id="closeBtn" class="close-btn">&times;</button>
+        <div class="detail-container">
+            <div class="video-section">
+                <div class="video-wrapper">
+                    <video id="videoPlayer" controls preload="auto">
+                          Your browser does not support the video tag.
+                      </video>
+                </div>
+                <div id="customProgress" style="margin-top: 0.75rem;">
+                    <div id="customTimeRow" style="display:flex; justify-content: space-between; color: #aaa; font-size: 0.85rem; margin-bottom: 0.35rem;">
+                        <span id="customTimeCurrent">0:00</span>
+                        <span id="customTimeDuration">0:00</span>
+                    </div>
+                    <div id="customProgressBar" class="custom-progress-bar">
+                        <div id="customProgressBuffered" class="custom-progress-buffered"></div>
+                        <div id="customProgressPlayed" class="custom-progress-played"></div>
+                        <div id="customProgressHandle" class="custom-progress-handle"></div>
+                        <div id="customPreview" class="custom-progress-preview" style="display:none;">
+                            <canvas id="customPreviewCanvas" width="160" height="90"></canvas>
+                            <div id="customPreviewTime" class="custom-progress-preview-time">0:00</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="detail-info">
+                <h2 id="movieTitle">Movie Title</h2>
+
+
+                <div style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9rem;">
+                    <div style="margin-bottom: 0.5rem;">
+                        <i data-lucide="user" style="width: 16px; display: inline-block; vertical-align: middle;"></i>
+                        <span id="movieGirl">Actress Name</span>
+                        <button id="editActressBtn" class="filter-btn" style="padding: 2px 6px; margin-left: 0.5rem;" title="Edit actress">
+                            <i data-lucide="edit-3" style="width: 14px; height: 14px;"></i>
+                        </button>
+                        <button id="singleAutoActressBtn" class="filter-btn" style="padding: 2px 6px; margin-left: 0.35rem;" title="Auto fill actress">
+                            <i data-lucide="sparkles" style="width: 14px; height: 14px;"></i>
+                        </button>
+                    </div>
+                    <div id="editActressRow" style="display: none; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.75rem 1.25rem;">
+                        <input id="actressInput" type="text" class="search-input" placeholder="Actress name" style="margin-bottom: 0; max-width: 320px;">
+                        <button id="saveActressBtn" class="filter-btn" style="padding: 4px 8px; background: var(--accent-blue); color: #121212; font-weight: bold;">Save</button>
+                        <button id="cancelActressBtn" class="filter-btn" style="padding: 4px 8px; background: transparent; border: 1px solid #444;">Cancel</button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <i data-lucide="star"
+                            style="width: 16px; display: inline-block; vertical-align: middle; color: gold;"></i>
+                        <span id="movieFeel"
+                            style="min-width: 1.5rem; display: inline-block; text-align: center;">0</span> / 10
+                        <input type="range" id="feelSlider" min="0" max="10" step="1" value="0" style="flex: 1;">
+                        <button id="saveFeelBtn" class="filter-btn" style="padding: 4px 8px;">Save</button>
+                    </div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h3>Tags</h3>
+                    <button id="editTagsBtn" class="filter-btn" style="padding: 4px 8px;">
+                        <i data-lucide="edit-2" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Edit
+                    </button>
+                </div>
+
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                    <button id="singleAutoTagBtn" class="filter-btn" style="padding: 4px 8px;" title="Auto tag this movie">
+                        <i data-lucide="tags" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Auto Tag
+                    </button>
+                    <button id="singleGenThumbBtn" class="filter-btn" style="padding: 4px 8px;" title="Generate thumbnail for this movie">
+                        <i data-lucide="image" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Thumbnail
+                    </button>
+                    <button id="singleOptimizeBtn" class="filter-btn" style="padding: 4px 8px;" title="Optimize MP4 for fast start (creates .faststart.mp4)">
+                        <i data-lucide="zap" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Optimize
+                    </button>
+                    <button id="singleCheckBtn" class="filter-btn" style="padding: 4px 8px;" title="Check this movie">
+                        <i data-lucide="stethoscope" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Check
+                    </button>
+                    <button id="singleDeleteBtn" class="filter-btn danger-btn" style="padding: 4px 8px;" title="Delete this movie">
+                        <i data-lucide="trash-2" style="width: 14px; height: 14px; margin-right: 4px;"></i>
+                        Delete
+                    </button>
+                </div>
+                <div id="tagCloud" class="tag-cloud">
+                    <!-- Tags injected here -->
+                </div>
+                <!-- Edit Tags Area (Hidden by default) -->
+                <div id="editTagsArea" style="display: none; margin-top: 1rem;">
+                    <div id="editTagsList" class="tag-cloud"></div>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1rem; background: rgba(0,0,0,0.3); border-radius: 8px;">
+                    <small style="color: #666; display: block; margin-bottom: 4px;">FILE PATH</small>
+                    <code id="moviePath"
+                        style="color: #888; word-break: break-all; font-size: 0.8rem;">E:\Path\To\File.mp4</code>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tag Filter Modal -->
+    <div id="filterModal" class="overlay">
+        <div class="detail-container" style="max-width: 800px; height: 80vh;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                <h2 style="margin: 0;">Filter by Tags</h2>
+                <div style="display: flex; gap: 1rem;">
+                    <button id="clearFiltersBtn" class="filter-btn"
+                        style="background: transparent; border: 1px solid #444;">Clear All</button>
+                    <button id="applyFiltersBtn" class="filter-btn" style="background: var(--accent-pink);">Apply &
+                        Close</button>
+                </div>
+            </div>
+            <div id="filterTagList" class="filter-tag-list">
+                <!-- Checkboxes injected here -->
+                <div style="text-align: center; color: #666;">Loading tags...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirm Modal -->
+    <div id="deleteConfirmModal" class="overlay">
+        <div class="detail-container delete-confirm">
+            <h2 id="deleteConfirmTitle">Delete this movie?</h2>
+            <p id="deleteConfirmText" class="delete-confirm-text">
+                This will remove it from the library and move the file to the Recycle Bin.
+            </p>
+            <div class="delete-confirm-actions">
+                <button id="deleteCancelBtn" class="filter-btn" style="background: transparent; border: 1px solid #444;">Cancel</button>
+                <button id="deleteConfirmBtn" class="filter-btn danger-btn">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Diagnose Modal -->
+    <div id="diagnoseModal" class="overlay">
+        <div class="detail-container diagnose-modal">
+            <h2>Movie Check</h2>
+            <div id="diagnoseInfo" class="diagnose-info"></div>
+            <div id="diagnoseIssues" class="diagnose-issues"></div>
+            <div class="diagnose-actions">
+                <button id="diagnoseCloseBtn" class="filter-btn" style="background: transparent; border: 1px solid #444;">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manage Tags Modal -->
+    <div id="manageTagsModal" class="overlay">
+        <div class="detail-container" style="max-width: 600px; height: 70vh;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                <h2 style="margin: 0;">Manage Tags</h2>
+                <button id="closeManageTagsBtn" class="close-btn"
+                    style="position: static; font-size: 1.5rem;">&times;</button>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem;">
+                <input type="text" id="newTagInput" class="search-input" placeholder="New Tag Name"
+                    style="margin-bottom: 0;">
+                <button id="createTagBtn" class="filter-btn"
+                    style="background: var(--accent-blue); color: #121212; font-weight: bold;">Add</button>
+            </div>
+
+            <div id="manageTagsList" style="display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto;">
+                <!-- Tag list items -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="overlay">
+        <div class="detail-container settings-modal">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h2 style="margin: 0;">Settings</h2>
+                <button id="settingsCloseBtn" class="close-btn" style="position: static; font-size: 1.5rem;">&times;</button>
+            </div>
+            <div class="settings-row">
+                <label for="optimizeWorkersInput">Optimize workers (1-8)</label>
+                <input id="optimizeWorkersInput" class="settings-input" type="number" min="1" max="8" step="1" />
+                <div class="settings-help">Higher values use more CPU/IO.</div>
+            </div>
+            <div class="settings-row settings-row-inline">
+                <input id="useSsdTmpCheckbox" type="checkbox" />
+                <label for="useSsdTmpCheckbox">Use SSD temp folder</label>
+            </div>
+            <div class="settings-row">
+                <label for="ssdTmpDirInput">SSD temp path</label>
+                <input id="ssdTmpDirInput" class="settings-input" type="text" />
+                <div class="settings-help">Used when “Use SSD temp folder” is enabled.</div>
+            </div>
+            <div class="settings-actions">
+                <button id="settingsSaveBtn" class="filter-btn">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import Modal -->
+    <div id="importModal" class="overlay">
+        <div class="detail-container" style="max-width: 500px; height: auto; display: block; overflow: visible;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                <h2 style="margin: 0;">Import Movies</h2>
+                <button id="closeImportModalBtn" class="close-btn"
+                    style="position: static; font-size: 1.5rem;">&times;</button>
+            </div>
+
+            <p style="color: #aaa; font-size: 0.9rem; margin-bottom: 1rem;">
+                Enter the absolute path to the directory containing your movie files. Subdirectories will be scanned
+                recursively.
+            </p>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label style="display: block; margin-bottom: 0.5rem; color: #ccc;">Directory Path</label>
+                <div style="display: flex; gap: 0.5rem;">
+                    <input type="text" id="importPathInput" class="search-input" placeholder="e.g. C:\Movies\Collection"
+                        style="margin-bottom: 0; flex-grow: 1;">
+                    <button id="browseFolderBtn" class="filter-btn"
+                        style="background: rgba(255, 255, 255, 0.1);">Browse</button>
+                </div>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.5rem; color: #ccc; cursor: pointer;">
+                    <input type="checkbox" id="autoGenerateThumbnails" checked>
+                    <span>Generate thumbnails automatically after import</span>
+                </label>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.5rem; color: #ccc; cursor: pointer;">
+                    <input type="checkbox" id="autoTagAfterImport" checked>
+                    <span>Auto tag videos without tags after import (CLIP)</span>
+                </label>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.5rem; color: #ccc; cursor: pointer;">
+                    <input type="checkbox" id="autoFaststartAfterImport">
+                    <span>Optimize videos after import (slow, replaces originals only if smaller)</span>
+                </label>
+            </div>
+
+            <div id="importStatus" style="margin-bottom: 1rem; display: none;"></div>
+
+            <div style="text-align: right;">
+                <button id="startImportBtn" class="filter-btn"
+                    style="background: var(--accent-blue); color: #121212; font-weight: bold; width: 100%; justify-content: center;">
+                    Start Import
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Progress Bar Footer -->
+    <div id="progressFooter" class="progress-footer">
+        <div class="progress-header">
+            <div id="progressText" class="progress-text">Generating Thumbnails...</div>
+            <div class="progress-meta">
+                <button id="progressStopBtn" class="filter-btn progress-stop-btn" type="button">Stop</button>
+                <span id="progressCount" class="progress-count">0/0</span>
+            </div>
+        </div>
+        <div class="progress-track">
+            <div id="progressBarFill" class="progress-fill"></div>
+        </div>
+    </div>
+
+    <script src="app.js?v=22"></script>
+    <script>
+        lucide.createIcons();
+    </script>
+</body>
+
+</html>

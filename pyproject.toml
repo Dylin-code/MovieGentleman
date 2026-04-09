@@ -1,0 +1,26 @@
+[project]
+name = "moviegentleman"
+version = "2.1.0"
+description = "MovieGentleman backend and tooling"
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4",
+    "fastapi",
+    "Pillow",
+    "python-multipart",
+    "requests",
+    "sqlmodel",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "autoflake",
+    "httpx",
+    "mypy",
+    "pytest",
+]
+
+[tool.uv]
+package = false
+

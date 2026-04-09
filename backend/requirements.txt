@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlmodel
+autoflake
+mypy
+python-multipart
+Pillow
+requests
+beautifulsoup4

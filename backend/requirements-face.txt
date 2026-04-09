@@ -1,0 +1,6 @@
+# Optional dependencies for face-embedding based actress matching.
+# Install (recommended in a venv): pip install -r backend/requirements-face.txt
+numpy
+opencv-python
+insightface
+onnxruntime-gpu
