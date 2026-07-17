@@ -5,7 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Movie Gentleman</title>
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css?v=8">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
@@ -43,7 +44,7 @@
                             <div class="toolbar-sep"></div>
                             <div class="toolbar-section-title">Automation</div>
                             <div class="toolbar-row">
-                                <button id="autoTagBtn" class="filter-btn toolbar-item toolbar-item-grow" title="Auto tag missing videos" onclick="window.triggerAutoTag && window.triggerAutoTag(event)">
+                                <button id="autoTagBtn" class="filter-btn toolbar-item toolbar-item-grow" title="Auto tag missing videos">
                                     <i data-lucide="tags" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
                                     <span>Auto Tag</span>
                                 </button>
@@ -56,7 +57,7 @@
                                 <i data-lucide="user-check" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
                                 <span>Auto Actress</span>
                             </button>
-                            <button id="faststartBatchBtn" class="filter-btn toolbar-item" title="Optimize for streaming" onclick="window.triggerFaststartBatch && window.triggerFaststartBatch(event)">
+                            <button id="faststartBatchBtn" class="filter-btn toolbar-item" title="Optimize for streaming">
                                 <i data-lucide="zap" style="width: 1rem; height: 1rem; margin-right: 0.5rem;"></i>
                                 <span>Optimize</span>
                             </button>
@@ -100,10 +101,18 @@
         <button id="closeBtn" class="close-btn">&times;</button>
         <div class="detail-container">
             <div class="video-section">
-                <div class="video-wrapper">
+                <div class="video-wrapper" id="videoWrapper">
                     <video id="videoPlayer" controls preload="auto">
                           Your browser does not support the video tag.
                       </video>
+                </div>
+                <!-- Playability status panel (shown instead of the player when web_ready === false) -->
+                <div id="playerStatusPanel" class="player-status-panel" style="display: none;">
+                    <i data-lucide="clapperboard" style="width: 40px; height: 40px; color: rgba(255,255,255,0.25);"></i>
+                    <div id="playerStatusTitle" class="player-status-title"></div>
+                    <div id="playerStatusDetail" class="player-status-detail"></div>
+                    <pre id="playerStatusJobs" class="player-status-jobs"></pre>
+                    <div id="playerStatusError" class="player-status-error"></div>
                 </div>
                 <div id="customProgress" style="margin-top: 0.75rem;">
                     <div id="customTimeRow" style="display:flex; justify-content: space-between; color: #aaa; font-size: 0.85rem; margin-bottom: 0.35rem;">
@@ -115,6 +124,7 @@
                         <div id="customProgressPlayed" class="custom-progress-played"></div>
                         <div id="customProgressHandle" class="custom-progress-handle"></div>
                         <div id="customPreview" class="custom-progress-preview" style="display:none;">
+                            <div id="customPreviewSprite" style="display:none;"></div>
                             <canvas id="customPreviewCanvas" width="160" height="90"></canvas>
                             <div id="customPreviewTime" class="custom-progress-preview-time">0:00</div>
                         </div>
@@ -332,8 +342,8 @@
 
             <div style="margin-bottom: 1.5rem;">
                 <label style="display: flex; align-items: center; gap: 0.5rem; color: #ccc; cursor: pointer;">
-                    <input type="checkbox" id="autoFaststartAfterImport">
-                    <span>Optimize videos after import (slow, replaces originals only if smaller)</span>
+                    <input type="checkbox" id="autoProcessAfterImport" checked>
+                    <span>匯入後自動處理成可播格式(探測 + 需要時轉檔,預設開啟)</span>
                 </label>
             </div>
 
@@ -362,7 +372,7 @@
         </div>
     </div>
 
-    <script src="app.js?v=22"></script>
+    <script type="module" src="js/main.js?v=26"></script>
     <script>
         lucide.createIcons();
     </script>

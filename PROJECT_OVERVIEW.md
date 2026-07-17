@@ -57,7 +57,7 @@
     - `face_embedding.py`：InsightFace 工具。
     - `javbus_scraper.py`：女優擷取（可選）。
   - `clip_poc/`：CLIP 推論工具（torch + transformers）。
-  - `static/`：`index.html`, `style.css`, `app.js` UI。
+  - `static/`：`index.html`, `style.css`, `js/` ES modules UI（入口 `js/main.js`,按功能分層:api/state/dom/utils、movie-list/player/preview/playability、jobs/single-actions/automation/import-ui、tags/actress/diagnose/settings/prefs）。
   - `scripts/`：資料種子與 DB 驗證腳本。
 - `legacyCode/`：舊版系統留存（目前未被 runtime 使用）。
 - `frontend/`：目前未使用的前端 stub（只有 `node_modules`）。
