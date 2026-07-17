@@ -24,3 +24,7 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.ruff]
+# Frontend bundle is not Python-linted; .venv/node_modules are excluded by default.
+extend-exclude = ["backend/static"]
+

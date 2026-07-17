@@ -19,7 +19,7 @@ class TagService:
         existing = self.session.exec(select(Tag).where(Tag.name == tag.name)).first()
         if existing:
             raise HTTPException(status_code=400, detail="Tag already exists")
-        new_tag = Tag.from_orm(tag)
+        new_tag = Tag.model_validate(tag)
         self.session.add(new_tag)
         self.session.commit()
         self.session.refresh(new_tag)

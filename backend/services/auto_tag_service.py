@@ -6,7 +6,7 @@ import logging
 import os
 from typing import List
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from backend.database import engine
 from backend.models import Movie, MovieEmbedding, MovieTagLink, Tag
@@ -189,7 +189,7 @@ def _movies_to_auto_tag(session: Session, force: bool, include_zero_rating: bool
     else:
         linked_ids = (
             select(MovieTagLink.movie_id)
-            .where(MovieTagLink.movie_id != None)
+            .where(col(MovieTagLink.movie_id).is_not(None))
             .distinct()
         )
         linked_ids = session.exec(linked_ids).all()

@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import filedialog
 from fastapi import APIRouter
-import threading
 import os
 import logging
 

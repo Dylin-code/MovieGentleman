@@ -1,6 +1,6 @@
 """Integration tests using FastAPI TestClient."""
 
-from backend.models import AppConfig, Movie
+from backend.models import AppConfig
 
 
 def test_read_tags_empty(client):

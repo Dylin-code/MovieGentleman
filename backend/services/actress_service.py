@@ -4,7 +4,7 @@ Actress recognition pipeline: web scraping, face-embedding matching, CLIP matchi
 
 import logging
 import os
-from typing import Callable, List, Optional, Tuple
+from typing import List, Tuple
 
 from sqlmodel import Session, select
 

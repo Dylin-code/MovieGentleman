@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import Session
 
-from backend.models import Movie, Tag, TagBase
+from backend.models import Movie, TagBase
 from backend.services.tag_service import TagService
 
 

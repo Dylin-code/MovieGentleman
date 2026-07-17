@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-if "%HOST%"=="" set HOST=127.0.0.1
+if "%HOST%"=="" set HOST=0.0.0.0
 if "%PORT%"=="" set PORT=9000
 
 set "BOOTSTRAP_MODULE=backend.scripts.bootstrap"
