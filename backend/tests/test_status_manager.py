@@ -58,12 +58,23 @@ def test_status_manager_singleton():
 
 def test_status_manager_has_all_statuses():
     sm = StatusManager.get()
-    assert hasattr(sm, "generation")
     assert hasattr(sm, "auto_tag")
     assert hasattr(sm, "auto_actress")
-    assert hasattr(sm, "optimize_batch")
-    assert hasattr(sm, "faststart_batch")
     assert hasattr(sm, "faststart_merge")
-    assert isinstance(sm.thumbnail_items, dict)
     assert isinstance(sm.auto_tag_items, dict)
-    assert isinstance(sm.optimize_items, dict)
+    assert isinstance(sm.auto_actress_items, dict)
+
+
+def test_status_manager_job_queue_migrated_statuses_removed():
+    """T4.3: statuses that migrated to the job table (read via jobs.compat)
+    must no longer exist on the in-memory singleton."""
+    sm = StatusManager.get()
+    for legacy in (
+        "generation",
+        "thumbnail_items",
+        "faststart_items",
+        "faststart_batch",
+        "optimize_items",
+        "optimize_batch",
+    ):
+        assert not hasattr(sm, legacy)

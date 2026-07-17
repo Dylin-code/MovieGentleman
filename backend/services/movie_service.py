@@ -18,13 +18,13 @@ from backend.models import (
     Movie,
     MovieEmbedding,
     MovieFaceEmbedding,
-    MovieRead,
     MovieTagLink,
     Tag,
 )
 from backend.schemas import VIDEO_EXTENSIONS
 from backend.utils.file_utils import normalize_code_from_name, recycle_path, strip_bracketed
 from backend.utils.paths import default_ssd_tmp_dir
+from backend.utils.text import safe_text as _safe_text
 
 logger = logging.getLogger("moviegentleman.movies")
 
@@ -134,8 +134,17 @@ class MovieService:
         deleted_files: List[str] = []
         file_errors: List[str] = []
 
+        # Cached fallback preview frames are keyed by movie id — gone forever
+        # once the row is deleted, so drop them regardless of delete_file.
+        try:
+            from backend.services import preview_cache
+            preview_cache.purge_movie(movie_id)
+        except Exception:
+            pass
+
         if delete_file and path:
             candidates = [path, base + ".faststart.mp4", base + ".faststart.tmp.mp4"]
+            candidates += [base + ".sprite.jpg", base + ".sprite.json"]
             for ext in [".jpg", ".JPG", ".png", ".PNG", ".jpeg", ".JPEG"]:
                 candidates.append(base + ext)
             for fpath in candidates:
@@ -235,11 +244,6 @@ class MovieService:
         }
 
     def normalize_filenames(self, dry_run: bool = False, tag_name: Optional[str] = None):
-        def _safe_text(value: Optional[str]) -> Optional[str]:
-            if value is None:
-                return None
-            return value.encode("utf-8", "replace").decode("utf-8")
-
         try:
             movie_query = select(Movie)
             if tag_name:
@@ -334,11 +338,6 @@ class MovieService:
             )
 
     def normalize_undo_suffix(self):
-        def _safe_text(value: Optional[str]) -> Optional[str]:
-            if value is None:
-                return None
-            return value.encode("utf-8", "replace").decode("utf-8")
-
         try:
             movies = self.session.exec(select(Movie)).all()
             results = {

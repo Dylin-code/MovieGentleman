@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from sqlmodel import Field, Relationship, SQLModel
 from sqlalchemy import Column
-from sqlalchemy.types import LargeBinary
+from sqlalchemy.types import JSON, LargeBinary
 from backend.utils.paths import default_ssd_tmp_dir
 
 class MovieTagLink(SQLModel, table=True):
@@ -26,9 +26,23 @@ class MovieBase(SQLModel):
     girl_name: Optional[str] = Field(default=None, index=True)
     feel: int = Field(default=0)
     optimized_at: Optional[datetime] = Field(default=None, index=True)
+    # WP2 playability pipeline state (T2.1). ``web_ready`` is tri-state:
+    # ``None`` == not yet probed, ``True`` == browser-playable, ``False`` ==
+    # needs (or is awaiting) processing. ``processing_state`` tracks the
+    # pipeline lifecycle: none|queued|processing|ready|failed.
+    web_ready: Optional[bool] = Field(default=None, index=True)
+    processing_state: str = Field(default="none", index=True)
+    last_error: Optional[str] = Field(default=None)
 
 class Movie(MovieBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
+    # Full probe result (media.probe.MediaInfo as a dict). Kept off the list
+    # response (see MovieRead) — only the single-movie detail view exposes it.
+    # ``none_as_null`` so an un-probed movie is a genuine SQL NULL (what the
+    # backfill query filters on), not the JSON string "null".
+    media_info: Optional[Dict[str, Any]] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     tags: List[Tag] = Relationship(back_populates="movies", link_model=MovieTagLink)
 
 
@@ -79,6 +93,11 @@ class ActressFaceEmbedding(SQLModel, table=True):
 class MovieRead(MovieBase):
     id: int
     tags: List[TagRead] = []
+
+
+class MovieDetailRead(MovieRead):
+    """Single-movie response — adds ``media_info`` (omitted from list views)."""
+    media_info: Optional[Dict[str, Any]] = None
 
 
 class AppConfig(SQLModel, table=True):

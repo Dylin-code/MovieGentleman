@@ -1,9 +1,18 @@
 """
-Centralised in-memory status tracking for all background operations.
+Centralised in-memory status tracking for the remaining background tasks.
 
-Replaces the 11+ global status dicts that were scattered across movies.py.
-Each operation type gets its own OperationStatus instance managed by the
-StatusManager singleton.
+T4.3 slimming: everything that moved to the persistent job queue in WP1
+(thumbnail generation, optimize, faststart batches and their per-movie items)
+was deleted here — those endpoints now read the job table through
+:mod:`backend.jobs.compat`. What remains is **only** the status state still
+written by live BackgroundTasks:
+
+* ``auto_tag`` / ``auto_tag_items`` — the auto-tag enrichment task
+* ``auto_actress`` / ``auto_actress_items`` — the auto-actress enrichment task
+* ``faststart_merge`` — the faststart file-integration task (not a transcode)
+
+Migrating these three to the job queue is future work; until then this
+singleton stays as their in-memory status home.
 """
 
 from typing import Any, Dict, Optional
@@ -57,12 +66,6 @@ class StatusManager:
     _instance: Optional["StatusManager"] = None
 
     def __init__(self) -> None:
-        # -- batch thumbnail generation ---
-        self.generation = OperationStatus()
-
-        # -- per-movie thumbnail ---
-        self.thumbnail_items: Dict[int, dict] = {}
-
         # -- batch auto-tag ---
         self.auto_tag = OperationStatus()
 
@@ -77,26 +80,9 @@ class StatusManager:
         # -- per-movie auto-actress ---
         self.auto_actress_items: Dict[int, dict] = {}
 
-        # -- per-movie faststart ---
-        self.faststart_items: Dict[int, dict] = {}
-
-        # -- batch faststart ---
-        self.faststart_batch = OperationStatus(
-            processed=0, skipped=0, last_error="",
-        )
-
-        # -- faststart merge ---
+        # -- faststart merge (file integration task) ---
         self.faststart_merge = OperationStatus(
             processed=0, skipped=0, failed=0, last_error="",
-        )
-
-        # -- per-movie optimize ---
-        self.optimize_items: Dict[int, dict] = {}
-
-        # -- batch optimize ---
-        self.optimize_batch = OperationStatus(
-            processed=0, skipped=0, failed=0, action=None,
-            tasks={}, last_error="",
         )
 
     # -- singleton access -----------------------------------------------
