@@ -1,3 +1,4 @@
+import glob
 import logging
 import os
 import shutil
@@ -6,17 +7,27 @@ import tempfile
 from typing import List, Optional
 
 from PIL import Image
-from backend.utils.ffmpeg_runtime import resolve_binary_path
+
+from backend.media import frames as media_frames
+from backend.media.ffmpeg import resolve_binary
 
 logger = logging.getLogger("moviegentleman.video")
 
 FRAME_COUNT = 20
 GRID_COLS = 5
 GRID_ROWS = 4
+THUMBNAIL_TILE_WIDTH = 320
+
+# When the sampling interval (duration / frame count) is at least this many
+# seconds, decode keyframes only (-skip_frame nokey): keyframes are then dense
+# relative to the sampling grid, so tiles stay distinct while long files avoid
+# a full decode (the fps filter drops frames only AFTER decoding).
+KEYFRAME_ONLY_MIN_INTERVAL = 10.0
 
 
 def _resolve_binary(env_var: str, default_name: str) -> str:
-    return resolve_binary_path(env_var, default_name)
+    """Resolve an ffmpeg-family binary; re-exports the media-layer resolver."""
+    return resolve_binary(env_var, default_name)
 
 
 def get_video_duration(video_path: str) -> float:
@@ -53,7 +64,11 @@ def get_video_duration(video_path: str) -> float:
 def generate_thumbnail(video_path: str, output_path: str) -> bool:
     """
     Generate a 5x4 contact sheet thumbnail for the given video.
-    Returns True if successful, False otherwise.
+
+    Single ffmpeg process (D9): fps+scale+tile filters decode the source once
+    and emit the tiled JPEG directly — no per-tile spawns, no PIL pasting.
+    Hardware decode is attempted first and falls back to software on failure.
+    Returns True if successful (output file produced), False otherwise.
     """
     try:
         try:
@@ -68,86 +83,102 @@ def generate_thumbnail(video_path: str, output_path: str) -> bool:
 
         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
 
-        temp_dir = tempfile.mkdtemp(prefix="thumb_frames_")
-        frame_paths: List[str] = []
-
-        try:
-            for i in range(FRAME_COUNT):
-                timestamp = duration * i / FRAME_COUNT
-                frame_out = os.path.join(temp_dir, f"frame_{i:02d}.jpg")
-                cmd = [
+        def _run_sheet(keyframes_only: bool):
+            return media_frames.run_with_software_fallback(
+                lambda hw: media_frames.build_contact_sheet_cmd(
                     ffmpeg_bin,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    str(timestamp),
-                    "-i",
                     video_path,
-                    "-frames:v",
-                    "1",
-                    "-q:v",
-                    "2",
-                    "-y",
-                    frame_out,
-                ]
-                result = subprocess.run(
-                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    output_path,
+                    duration,
+                    frames=FRAME_COUNT,
+                    cols=GRID_COLS,
+                    rows=GRID_ROWS,
+                    tile_width=THUMBNAIL_TILE_WIDTH,
+                    hwaccel=hw,
+                    keyframes_only=keyframes_only,
                 )
-                if result.returncode == 0 and os.path.exists(frame_out):
-                    frame_paths.append(frame_out)
-                else:
-                    logger.debug(
-                        "event=thumbnail.ffmpeg_extract_failed path=%s ts=%s err=%s",
-                        video_path,
-                        str(timestamp),
-                        (result.stderr or "").strip(),
-                    )
+            )
 
-            if not frame_paths:
-                logger.warning("event=thumbnail.no_frames path=%s", video_path)
-                return False
-
-            images = []
-            try:
-                for path in frame_paths:
-                    try:
-                        images.append(Image.open(path))
-                    except Exception as image_err:
-                        logger.debug("event=thumbnail.open_frame_failed path=%s err=%s", path, str(image_err))
-
-                if not images:
-                    return False
-
-                tile_width, tile_height = images[0].size
-                final_image = Image.new(
-                    "RGB",
-                    (GRID_COLS * tile_width, GRID_ROWS * tile_height),
-                    color="black",
-                )
-
-                for i, img in enumerate(images):
-                    if i >= GRID_COLS * GRID_ROWS:
-                        break
-                    col = i % GRID_COLS
-                    row = i // GRID_COLS
-                    final_image.paste(img, (col * tile_width, row * tile_height))
-                    img.close()
-
-                final_image.save(output_path, "JPEG")
-                return True
-            finally:
-                for img in images:
-                    try:
-                        img.close()
-                    except Exception:
-                        pass
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+        keyframes_only = (duration / FRAME_COUNT) >= KEYFRAME_ONLY_MIN_INTERVAL
+        proc = _run_sheet(keyframes_only)
+        if keyframes_only and (proc.returncode != 0 or not os.path.exists(output_path)):
+            # Pathological keyframe placement (e.g. a single keyframe) can
+            # starve the tile filter — fall back to a full decode once.
+            logger.debug("event=thumbnail.keyframe_only_retry_full path=%s", video_path)
+            proc = _run_sheet(False)
+        if proc.returncode != 0 or not os.path.exists(output_path):
+            stderr = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+            logger.warning(
+                "event=thumbnail.ffmpeg_failed path=%s rc=%s err=%s",
+                video_path,
+                proc.returncode,
+                stderr[:500],
+            )
+            return False
+        return True
 
     except Exception as e:
         logger.warning("event=thumbnail.failed path=%s err=%s", video_path, str(e))
         return False
+
+
+def _extract_frames_single_process(
+    ffmpeg_bin: str, video_path: str, temp_dir: str, duration: float, count: int, max_side: int
+) -> List[str]:
+    """Evenly sample ``count`` frames with ONE ffmpeg run; return frame paths."""
+    out_pattern = os.path.join(temp_dir, "frame_%03d.jpg")
+
+    def _run_series(keyframes_only: bool):
+        return media_frames.run_with_software_fallback(
+            lambda hw: media_frames.build_frame_series_cmd(
+                ffmpeg_bin,
+                video_path,
+                out_pattern,
+                duration,
+                count=count,
+                max_side=max_side,
+                hwaccel=hw,
+                keyframes_only=keyframes_only,
+            )
+        )
+
+    def _collect() -> List[str]:
+        return sorted(glob.glob(os.path.join(temp_dir, "frame_*.jpg")))[:count]
+
+    keyframes_only = (duration / count) >= KEYFRAME_ONLY_MIN_INTERVAL
+    proc = _run_series(keyframes_only)
+    frame_paths = _collect()
+    if keyframes_only and not frame_paths:
+        logger.debug("event=frames.keyframe_only_retry_full path=%s", video_path)
+        proc = _run_series(False)
+        frame_paths = _collect()
+    if not frame_paths:
+        stderr = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        logger.warning(
+            "event=frames.series_failed path=%s rc=%s err=%s",
+            video_path,
+            proc.returncode,
+            stderr[:500],
+        )
+    return frame_paths
+
+
+def _extract_frames_at_timestamps(
+    ffmpeg_bin: str, video_path: str, temp_dir: str, timestamps: List[float], max_side: int
+) -> List[str]:
+    """Extract one frame per explicit timestamp (fallback path); return paths."""
+    frame_paths: List[str] = []
+    for i, ts in enumerate(timestamps):
+        frame_out = os.path.join(temp_dir, f"frame_{i:03d}.jpg")
+        cmd = media_frames.build_timestamp_frame_cmd(
+            ffmpeg_bin, video_path, frame_out, ts, max_side
+        )
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if result.returncode == 0 and os.path.exists(frame_out):
+            frame_paths.append(frame_out)
+        else:
+            logger.debug("event=frames.extract_failed path=%s ts=%s", video_path, str(ts))
+    return frame_paths
 
 
 def sample_video_frames(
@@ -157,8 +188,13 @@ def sample_video_frames(
     timestamps: Optional[List[float]] = None,
 ) -> List[Image.Image]:
     """
-    Extract `count` single-frame images from a video, evenly spaced unless explicit
-    `timestamps` are provided. Returns a list of PIL Images in RGB.
+    Extract `count` single-frame images from a video, evenly spaced unless
+    explicit `timestamps` are provided. Returns a list of PIL Images in RGB.
+
+    The even-sampling main path uses a single ffmpeg process (D9: fps+scale
+    filters emit a numbered frame series in one decode). Explicit timestamps
+    fall back to one extraction per instant, since arbitrary points cannot be
+    expressed as a uniform sampling rate.
     """
     try:
         try:
@@ -171,43 +207,17 @@ def sample_video_frames(
         if duration <= 0:
             return []
 
-        if timestamps is None:
-            count = max(1, count)
-            # Sample midpoints of equal segments
-            timestamps = [(duration * (i + 0.5) / count) for i in range(count)]
-        else:
-            timestamps = [t for t in timestamps if t >= 0]
-
         temp_dir = tempfile.mkdtemp(prefix="clip_frames_")
-        frame_paths: List[str] = []
         try:
-            for i, ts in enumerate(timestamps):
-                frame_out = os.path.join(temp_dir, f"frame_{i:02d}.jpg")
-                cmd = [
-                    ffmpeg_bin,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    str(ts),
-                    "-i",
-                    video_path,
-                    "-frames:v",
-                    "1",
-                    "-q:v",
-                    "2",
-                    "-vf",
-                    f"scale='min({max_side},iw)':-1",
-                    "-y",
-                    frame_out,
-                ]
-                result = subprocess.run(
-                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            if timestamps is None:
+                frame_paths = _extract_frames_single_process(
+                    ffmpeg_bin, video_path, temp_dir, duration, max(1, count), max_side
                 )
-                if result.returncode == 0 and os.path.exists(frame_out):
-                    frame_paths.append(frame_out)
-                else:
-                    logger.debug("event=frames.extract_failed path=%s ts=%s", video_path, str(ts))
+            else:
+                valid_ts = [t for t in timestamps if t >= 0]
+                frame_paths = _extract_frames_at_timestamps(
+                    ffmpeg_bin, video_path, temp_dir, valid_ts, max_side
+                )
 
             images: List[Image.Image] = []
             for p in frame_paths:
