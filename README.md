@@ -10,9 +10,9 @@ MovieGentleman 2.1 是一套偏紳士取向的本機影片管理工具，核心�
 
 MovieGentleman 不把「匯入」當成單純新增資料列。實際使用時，匯入影片之後可以接續進行：
 
-- 自動產生縮圖
-- 影片最佳化
-- MP4 faststart 重建
+- 單次 probe 寫入媒體資訊與瀏覽器可播狀態
+- 自動產生縮圖與離線 hover sprite
+- 依相容性政策選擇略過、faststart remux 或轉成 H.264 MP4
 - 標籤整理
 - 女優資料補全
 
@@ -37,11 +37,12 @@ MovieGentleman 不把「匯入」當成單純新增資料列。實際使用時�
 
 支援重點包括：
 
-- 自動檢查影片資訊
+- 自動檢查 container、影像／音訊 codec、bit depth 與 faststart
+- `web_ready` 狀態與排隊／處理／失敗徽章
 - MP4 faststart 狀態診斷
 - faststart 重建
-- 轉檔與最佳化流程
-- 批次最佳化處理
+- NVDEC/NVENC 能力偵測與明確的 x264 fallback
+- 可取消、可恢復、互動工作優先的批次處理
 
 對收藏者來說，這些功能的價值在於：
 
@@ -86,16 +87,65 @@ MovieGentleman 的資料模型是以「可整理、可篩選、可回頭找」�
 - HTTP Range 串流播放
 - 單片與批次最佳化
 - MP4 faststart 診斷與修復
-- 批次任務狀態顯示
+- 持久化工作佇列、進度顯示、去重、取消與重啟恢復
+- GPU / CPU-heavy / light 三類資源池與互動工作優先級
 
 ## 技術架構
 
 - 後端：FastAPI
 - 資料層：SQLModel / SQLite
-- 前端：專案內建靜態頁面
+- 前端：原生 ES modules + 模組化 CSS
 - Python 套件管理：uv
 - 本機虛擬環境：.venv
 - 媒體工具：ffmpeg / ffprobe
+
+### 執行架構
+
+```text
+FastAPI routers
+  ├─ movies / media / settings / tags
+  └─ jobs API
+        ↓
+SQLite Job queue（priority + FIFO + dedupe）
+        ↓
+Scheduler
+  ├─ GPU pool         NVDEC / NVENC
+  ├─ CPU_HEAVY pool   x264 fallback（單工）
+  └─ LIGHT pool       probe / thumbnail / sprite
+        ↓
+media layer（probe / policy / ffmpeg / runner / integrity）
+```
+
+匯入後的預設資料流：
+
+```text
+import → probe → 寫入 media_info / web_ready
+              ├─ thumbnail + sprite
+              └─ none / remux / transcode → 重新 probe → ready
+```
+
+SQLite 連線會啟用 WAL、`busy_timeout=5000` 與 `synchronous=NORMAL`，讓 API 與背景 worker 可以安全地使用短交易並行存取。
+
+### 工作佇列與 API
+
+工作存放於 SQLite `job` 表，服務重啟時會把未完成的 `processing` 工作重新排入。相同 `(type, movie_id)` 的 active job 只保留一份；取消 processing job 時也會終止其 ffmpeg 子行程。
+
+主要端點：
+
+- `POST /jobs`：建立單片或批次工作
+- `GET /jobs/active`：取得統一的 active jobs 清單
+- `GET /movies/{id}/jobs`：查詢單片工作歷史
+- `POST /jobs/{id}/cancel`：取消單一工作
+- `POST /jobs/cancel-batch/{batch_id}`：取消整批工作
+- `POST /movies/backfill-probe`：替既有片庫回填媒體資訊與可播狀態
+
+舊版 optimize、faststart 與 thumbnail 狀態端點仍由 job 表提供相容回應。前端只使用一個 active-job poller，不再為每類工作各開一組輪詢。
+
+設定頁可調整：
+
+- `optimize_max_workers`：GPU 工作池並行數（1–8，可即時調整）
+- `use_ssd_tmp`：轉檔時是否使用 SSD 暫存目錄
+- `ssd_tmp_dir`：SSD 暫存路徑
 
 ## 安裝與啟動
 
@@ -149,6 +199,8 @@ uv run uvicorn backend.main:app --host 0.0.0.0 --port 9000 --reload
 
 若都找不到，啟動流程會自動下載支援平台的 ffmpeg bundle。
 
+轉檔與 faststart 最佳化在覆蓋原檔前會再以 `ffprobe` 驗證輸出檔。輸出檔必須保有影片 stream、有效尺寸，且來源有 duration 時輸出 duration 不能明顯短於來源；若驗證失敗，最佳化會中止並保留原檔。
+
 目前自動下載支援：
 
 - Windows x64
@@ -186,6 +238,8 @@ uv run uvicorn backend.main:app --host 0.0.0.0 --port 9000 --reload
 uv run pytest backend/tests
 ```
 
+目前優化完成基準為 **294 passed**。架構守門測試另外檢查 production source 單檔不超過 1000 行、router 不匯入私有符號、前端 module 不發布 `window` 全域函式，以及本地靜態資產版本。
+
 ## 專案結構
 
 ```text
@@ -195,15 +249,26 @@ uv run pytest backend/tests
 |  |- database.py
 |  |- models.py
 |  |- schemas.py
-|  |- routers/
-|  |  |- movies.py
+|  |- routers/               # HTTP 層（/movies 由四個 router 分擔，URL 不變）
+|  |  |- movies.py           #   列表 / CRUD / import / stream / auto-tag / auto-actress
+|  |  |- media.py            #   thumbnail / preview / sprite / diagnose / optimize / faststart
+|  |  |- settings.py         #   /movies/settings
+|  |  |- tags.py             #   /movies/tags 與每部影片的 tag
+|  |  |- jobs.py             #   /jobs 任務佇列 API
 |  |  \- system.py
+|  |- jobs/                  # 持久化任務佇列（queue / scheduler / handlers / compat）
+|  |- media/                 # ffmpeg 指令、probe、能力偵測、政策、完整性驗證
 |  |- services/
+|  |  |- optimize/           # 轉檔核心套件（common / remux / transcode / orchestrator / merge）
+|  |  |- optimize_service.py # 上述套件的薄門面（穩定 import 點）
+|  |  |- app_config.py
 |  |  |- actress_service.py
 |  |  |- auto_tag_service.py
 |  |  |- movie_service.py
-|  |  |- optimize_service.py
-|  |  |- status_manager.py
+|  |  |- pipeline.py
+|  |  |- preview_cache.py
+|  |  |- sprite_service.py
+|  |  |- status_manager.py   # 僅餘 auto_tag / auto_actress / faststart_merge
 |  |  |- streaming_service.py
 |  |  |- tag_service.py
 |  |  \- thumbnail_service.py
@@ -212,13 +277,20 @@ uv run pytest backend/tests
 |  |  |- seed_data.py
 |  |  \- verify_db.py
 |  |- static/
+|  |  |- css/                # foundation / library 兩層樣式
+|  |  |- js/                 # 18 個 ES modules，main.js 為入口
+|  |  |- favicon.svg
+|  |  |- index.html
+|  |  \- style.css           # 樣式入口
 |  |- tests/
 |  \- utils/
 |     |- ffmpeg_runtime.py
 |     |- file_utils.py
+|     |- fs.py
 |     |- javbus_scraper.py
 |     |- mp4_atoms.py
 |     |- paths.py
+|     |- text.py
 |     \- video.py
 |- pyproject.toml
 |- uv.lock
@@ -233,6 +305,5 @@ uv run pytest backend/tests
 
 ## 已知事項
 
-- FastAPI 目前仍使用 `@app.on_event("startup")`，測試時會看到 deprecation warning
-- 部分 SQLModel `from_orm` 用法仍有 deprecation warning
-- CLIP、InsightFace 與更完整的自動補資料流程屬於進階能力，若要全面啟用仍需要額外依賴或模型資源
+- auto-tag、auto-actress 與 faststart merge 仍使用程序內 `StatusManager`；媒體 probe、thumbnail、sprite、optimize 與 faststart remux 已遷入持久化 job queue。
+- CLIP、InsightFace 與更完整的自動補資料流程屬於進階能力，全面啟用時仍需要額外依賴或模型資源。
